@@ -1,0 +1,51 @@
+name: Build Wand-Enhancer
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build solution or build script
+        shell: pwsh
+        run: |
+          if (Test-Path ".\build.ps1") {
+            .\build.ps1
+          } else {
+            nuget restore .\Wand-Enhancer.sln
+            msbuild .\Wand-Enhancer.sln /p:Configuration=Release /p:Platform="Any CPU"
+          }
+
+      - name: Package build output
+        shell: pwsh
+        run: |
+          $stageDir = Join-Path $env:RUNNER_TEMP "wand-enhancer-out"
+          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+          Get-ChildItem -Path . -Recurse -Include "WandEnhancer.exe","AsarSharp.dll" |
+            Where-Object { $_.FullName -match "\\Release\\" -or $_.FullName -match "\\bin\\" } |
+            Copy-Item -Destination $stageDir -Force
+          Compress-Archive -Path (Join-Path $stageDir "*") -DestinationPath (Join-Path $env:RUNNER_TEMP "WandEnhancer-build.zip") -Force
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WandEnhancer-2.2.1.0-windows
+          path: ${{ runner.temp }}/WandEnhancer-build.zip
